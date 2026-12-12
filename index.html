@@ -1601,7 +1601,7 @@ const flagsCol = collection(db, "karaoke-knight-flags");
 // Cap scales per genre based on realistic pool size — bigger genres can remember more
 // without starving the pool, smaller genres need a tighter cap.
 const GENRE_HISTORY_CAPS = {
-  'Pop': 200, 'Rock': 180, 'R&B': 160, 'Disney Classics': 100, 'Musicals': 120, 'Duets': 120, 'Cumbia': 120,
+  'Pop': 200, 'Rock': 180, 'R&B': 160, 'Disney Classics': 100, 'Musicals': 120, 'Duets': 120, 'Boy Bands': 140, 'Cumbia': 120,
   'Country': 160, 'Hip-Hop/Rap': 180, '70s': 170, '80s': 180, '90s': 180,
   '2000s': 150, '2010s': 170, 'Throwbacks': 140, 'Latin Pop': 160, 'Banda & Norteño': 130,
   'Salsa': 140, 'Merengue': 120, 'Bachata': 120, 'Boleros': 130, 'Reggaeton': 140,
@@ -1980,7 +1980,7 @@ let _flagTargetIdx = null;
 
 // ── GENRES ──
 const GENRES = {
-  EN: ["Pop","Rock","R&B","Disney Classics","Musicals","Duets","Country","Hip-Hop/Rap","70s","80s","90s","2000s","2010s","Throwbacks","Latin Pop","Banda & Norteño"],
+  EN: ["Pop","Rock","R&B","Disney Classics","Musicals","Duets","Boy Bands","Country","Hip-Hop/Rap","70s","80s","90s","2000s","2010s","Throwbacks","Latin Pop","Banda & Norteño"],
   ES: ["Salsa","Merengue","Bachata","Cumbia","Boleros","Reggaeton"]
 };
 
@@ -2051,6 +2051,21 @@ const GENRE_SEARCH_TERMS = {
     "jesus christ superstar", "fiddler on the roof soundtrack",
     "little shop of horrors soundtrack", "rocky horror picture show soundtrack"
   ], countries: ["US"] },
+
+  "Boy Bands": {
+    termsEN: [
+      "backstreet boys", "nsync", "one direction", "new kids on the block",
+      "boyz ii men", "98 degrees", "jonas brothers", "westlife",
+      "take that", "hanson", "5 seconds of summer", "big time rush",
+      "bts", "the wanted", "new edition", "boyzone",
+      "all-4-one", "o-town", "b2k", "why don't we"
+    ],
+    termsES: [
+      "menudo", "cnco", "magneto", "mdo",
+      "reik", "camila latin pop", "sin bandera"
+    ],
+    countries: ["US","MX"]
+  },
 
   "Duets": {
     termsEN: [
@@ -2398,6 +2413,9 @@ const LEGEND_ARTISTS = new Set([
   'los angeles azules','los ángeles azules','la sonora dinamita','celso piña','celso pina','rodolfo aicardi',
   'kumbia kings','a.b. quintanilla','grupo cañaveral','margarita la diosa de la cumbia','sonora santanera',
   'los askis','fito olivares','americo','gilda','los palmeras','aniceto molina','lizandro meza','los hermanos flores',
+  // Boy Bands
+  'new kids on the block','98 degrees','98°','jonas brothers','westlife','take that','5 seconds of summer',
+  'big time rush','bts','the wanted','new edition','boyzone','all-4-one','o-town','b2k',"why don't we",'cnco','mdo',
   // Duets
   'pimpinela','lady a','lady antebellum','peabo bryson','bill medley','kid rock','jason mraz','the weeknd',
   // Bachata
@@ -2551,6 +2569,7 @@ function initGenreGrid(lang) {
     'Disney Classics':'Iconic songs from the films',
     'Musicals':       'Broadway and movie musicals',
     'Duets':          'Grab a partner, two-voice classics',
+    'Boy Bands':      'Backstreet, NSYNC, 1D, Menudo',
     'Country':        'Nashville, honky-tonk, crossover',
     'Hip-Hop/Rap':    'Golden era to modern rap',
     '70s':            'Classic rock, disco, soft rock, Latin 70s',
@@ -2569,7 +2588,7 @@ function initGenreGrid(lang) {
     'Reggaeton':      'Perreo, urbano, Latin trap',
   };
 
-  const BILINGUAL_GENRES = new Set(['Rock', '70s', '80s', '90s', '2000s', 'Duets', 'Latin Pop', 'Banda & Norteño']);
+  const BILINGUAL_GENRES = new Set(['Rock', '70s', '80s', '90s', '2000s', 'Duets', 'Boy Bands', 'Latin Pop', 'Banda & Norteño']);
 
   const allGenres = [...GENRES.EN, ...GENRES.ES];
   const grid = document.getElementById('genre-grid');
@@ -2612,7 +2631,7 @@ window.startGame = async () => {
   const players = [...inputs].map(i => i.value.trim()).filter(Boolean);
   if (!players.length) return showToast('Add at least one player!');
 
-  const BILINGUAL = new Set(['Rock', '70s', '80s', '90s', '2000s', 'Duets', 'Latin Pop', 'Banda & Norteño']);
+  const BILINGUAL = new Set(['Rock', '70s', '80s', '90s', '2000s', 'Duets', 'Boy Bands', 'Latin Pop', 'Banda & Norteño']);
   const selectedGenres = getSelectedGenres().filter(g => {
     if (G.lang === 'EN') return GENRES.EN.includes(g); // EN-only + bilingual
     if (G.lang === 'ES') return GENRES.ES.includes(g) || BILINGUAL.has(g); // ES-only + bilingual
@@ -2978,6 +2997,7 @@ function scoreTrack(track, genre, artistCounts) {
   // Kill tracks whose title IS the genre name (e.g. "Merengue Dominicano", "Salsa Romántica", "Bolero")
   const genreKillTitles = {
     'Cumbia':         ['cumbia','cumbias','cumbia mix','cumbias para bailar','cumbia sonidera','cumbias sonideras'],
+    'Boy Bands':      ['boy band','boy bands','boyband','boy band hits'],
     'Bachata':        ['bachata','bachata romantica','bachata romántica','bachata mix','bachata hits'],
     'Merengue':       ['merengue dominicano','merengue tropical','merengue bailable','merengue clasico','merengue clásico'],
     'Salsa':          ['salsa romantica','salsa romántica','salsa clasica','salsa clásica','salsa tropical'],
@@ -3402,7 +3422,7 @@ function renderRound() {
 
 function showLoading(genre) {
   const genreEmojis = {
-    'Pop': '🎵', 'Rock': '🎸', 'R&B': '🎙️', 'Disney Classics': '✨', 'Musicals': '🎭', 'Duets': '💑', 'Cumbia': '🪗',
+    'Pop': '🎵', 'Rock': '🎸', 'R&B': '🎙️', 'Disney Classics': '✨', 'Musicals': '🎭', 'Duets': '💑', 'Boy Bands': '🕺🏻', 'Cumbia': '🪗',
     'Country': '🤠', 'Hip-Hop/Rap': '🎤', '70s': '🕺', '80s': '📼', '90s': '💿',
     '2000s': '🎧', '2010s': '📱', 'Throwbacks': '🕰️', 'Latin Pop': '🌟', 'Banda & Norteño': '🎺', 'Salsa': '💃', 'Merengue': '🥁', 'Bachata': '💔',
     'Boleros': '🌹', 'Reggaeton': '🔥'
