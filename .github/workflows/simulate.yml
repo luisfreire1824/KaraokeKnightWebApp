@@ -1,0 +1,45 @@
+name: Simulate rounds
+
+# Runs only when something is pushed to the run-sim branch (or started by hand).
+# Never runs on main, so normal pushes and the live site are unaffected.
+on:
+  workflow_dispatch:
+  push:
+    branches: [run-sim]
+
+permissions:
+  contents: write
+
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Playwright
+        run: |
+          npm install --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+
+      - name: Play simulated rounds
+        run: node tests/simulate.cjs
+        env:
+          KK_PAUSE_MS: '40000'
+
+      - name: Save results to the sim-results branch
+        if: always()
+        run: |
+          [ -d sim-results ] || exit 0
+          cat sim-results/report.md >> "$GITHUB_STEP_SUMMARY" || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan sim-results-tmp
+          git rm -rq --cached .
+          git add sim-results
+          git commit -qm "Simulation results $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f origin HEAD:sim-results
