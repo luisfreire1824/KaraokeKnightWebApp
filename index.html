@@ -1598,8 +1598,8 @@ const flagsCol = collection(db, "karaoke-knight-flags");
 const GENRE_HISTORY_CAPS = {
   'Pop': 200, 'Rock': 180, 'R&B': 160, 'Disney Classics': 80,
   'Country': 160, 'Hip-Hop/Rap': 180, '70s': 170, '80s': 180, '90s': 180,
-  '2010s': 170, 'Throwbacks': 140, 'Latin Pop': 160, 'Banda & Norteño': 130,
-  'Salsa': 140, 'Merengue': 120, 'Boleros': 130, 'Reggaeton': 140,
+  '2000s': 150, '2010s': 170, 'Throwbacks': 140, 'Latin Pop': 160, 'Banda & Norteño': 130,
+  'Salsa': 140, 'Merengue': 120, 'Bachata': 120, 'Boleros': 130, 'Reggaeton': 140,
 };
 const PICKED_HISTORY_RATIO = 0.25; // picked bucket is ~25% the size of the shown cap, but stickier
 
@@ -1975,8 +1975,8 @@ let _flagTargetIdx = null;
 
 // ── GENRES ──
 const GENRES = {
-  EN: ["Pop","Rock","R&B","Disney Classics","Country","Hip-Hop/Rap","70s","80s","90s","2010s","Throwbacks","Latin Pop","Banda & Norteño"],
-  ES: ["Salsa","Merengue","Boleros","Reggaeton"]
+  EN: ["Pop","Rock","R&B","Disney Classics","Country","Hip-Hop/Rap","70s","80s","90s","2000s","2010s","Throwbacks","Latin Pop","Banda & Norteño"],
+  ES: ["Salsa","Merengue","Bachata","Boleros","Reggaeton"]
 };
 
 const GENRE_SEARCH_TERMS = {
@@ -1990,7 +1990,9 @@ const GENRE_SEARCH_TERMS = {
     "rihanna", "katy perry", "shakira", "selena gomez",
     "christina aguilera", "britney spears", "jennifer lopez",
     "avril lavigne", "kelly clarkson", "pink", "usher",
-    "alicia keys", "john legend", "sam smith", "meghan trainor"
+    "alicia keys", "john legend", "sam smith", "meghan trainor",
+    "olivia rodrigo", "harry styles", "sabrina carpenter", "chappell roan",
+    "miley cyrus", "sia", "billie eilish", "cher"
   ], countries: ["US"] },
 
   "Rock": {
@@ -2062,14 +2064,17 @@ const GENRE_SEARCH_TERMS = {
       "billy joel 70s", "hall and oates 70s", "carole king", "al green 70s",
       "bruce springsteen 70s", "marvin gaye 70s", "curtis mayfield",
       "gladys knight", "diana ross 70s", "roberta flack",
-      "barry white", "commodores", "james taylor", "carly simon"
+      "barry white", "commodores", "james taylor", "carly simon",
+      "carpenters", "gloria gaynor", "village people", "jackson 5",
+      "olivia newton-john", "neil diamond", "rod stewart 70s", "kc and the sunshine band"
     ],
     termsES: [
       "jose jose 70s", "juan gabriel 70s", "camilo sesto",
       "roberto carlos 70s", "raphael 70s", "jose luis rodriguez",
       "rocio durcal 70s", "jose feliciano 70s", "pimpinela",
       "los angeles negros", "pastor lopez", "leo dan",
-      "alberto cortez", "dyango", "nicola di bari"
+      "alberto cortez", "dyango", "nicola di bari",
+      "nino bravo", "sandro", "mocedades", "julio iglesias 70s"
     ],
     countries: ["US","MX"]
   },
@@ -2083,14 +2088,18 @@ const GENRE_SEARCH_TERMS = {
       "a-ha", "phil collins 80s", "hall and oates 80s",
       "rick springfield", "pat benatar", "huey lewis",
       "wham", "eurythmics", "blondie", "talking heads",
-      "simple minds", "men at work", "lionel richie 80s", "foreigner"
+      "simple minds", "men at work", "lionel richie 80s", "foreigner",
+      "bonnie tyler", "toto", "journey 80s", "tears for fears",
+      "rick astley", "billy idol", "joan jett"
     ],
     termsES: [
       "mecano", "flans", "timbiriche", "pandora",
       "daniela romo", "yuri 80s", "alaska y dinarama",
       "virus argentina", "los enanitos verdes 80s", "soda stereo 80s",
-      "menudo", "los yonics", "magneto", "kabah", "los bukis 80s",
-      "marisela", "lucero 80s", "emmanuel"
+      "menudo", "los yonics", "magneto", "los bukis 80s",
+      "marisela", "lucero 80s", "emmanuel",
+      "luis miguel 80s", "juan gabriel 80s", "miguel bose",
+      "ricardo montaner", "franco de vita"
     ],
     countries: ["US","MX"]
   },
@@ -2103,7 +2112,9 @@ const GENRE_SEARCH_TERMS = {
       "mariah carey 90s", "boyz ii men 90s", "will smith 90s",
       "whitney houston 90s", "celine dion 90s", "michael bolton",
       "bryan adams", "savage garden", "matchbox twenty",
-      "third eye blind", "goo goo dolls", "sheryl crow", "jewel"
+      "third eye blind", "goo goo dolls", "sheryl crow", "jewel",
+      "aqua", "hanson", "smash mouth", "oasis", "nirvana",
+      "natalie imbruglia", "hootie and the blowfish"
     ],
     termsES: [
       "mana 90s", "cafe tacuba 90s", "maldita vecindad",
@@ -2112,7 +2123,24 @@ const GENRE_SEARCH_TERMS = {
       "la mosca tse tse", "illya kuryaki",
       "gloria estefan 90s", "paulina rubio 90s",
       "luis miguel 90s", "enrique iglesias 90s",
-      "cristian castro 90s", "ov7", "magneto 90s", "kabah 90s"
+      "cristian castro 90s", "ov7", "magneto 90s", "kabah 90s",
+      "shakira 90s", "thalia 90s", "laura pausini", "ricardo arjona",
+      "carlos vives", "elvis crespo"
+    ],
+    countries: ["US","MX"]
+  },
+
+  "2000s": {
+    termsEN: [
+      "kelly clarkson", "the killers", "black eyed peas", "nelly",
+      "gwen stefani", "pussycat dolls", "fall out boy", "linkin park",
+      "amy winehouse", "usher 2000s", "beyonce 2000s", "britney spears 2000s",
+      "justin timberlake 2000s", "avril lavigne 2000s"
+    ],
+    termsES: [
+      "juanes", "rbd", "reik", "sin bandera", "camila latin pop",
+      "la oreja de van gogh", "aventura", "belinda", "julieta venegas",
+      "kudai", "shakira 2000s", "alejandro sanz 2000s"
     ],
     countries: ["US","MX"]
   },
@@ -2189,7 +2217,17 @@ const GENRE_SEARCH_TERMS = {
     "trio los panchos", "ibrahim ferrer",
     "bobby capo", "raphael boleros", "marco antonio solis boleros",
     "vikki carr", "eydie gorme", "julio iglesias boleros",
-    "maria dolores pradera", "libertad lamarque", "antonio machin"
+    "maria dolores pradera", "libertad lamarque", "antonio machin",
+    "julio jaramillo", "javier solis"
+  ], countries: ["MX","US"] },
+
+  "Bachata": { terms: [
+    "romeo santos", "aventura", "prince royce",
+    "juan luis guerra bachata", "frank reyes", "anthony santos",
+    "raulin rodriguez", "zacarias ferreira", "hector acosta",
+    "luis vargas bachata", "joe veras", "monchy y alexandra",
+    "xtreme bachata", "toby love", "leslie grace",
+    "elvis martinez", "yoskar sarante", "kiko rodriguez"
   ], countries: ["MX","US"] },
 
   "Reggaeton": { terms: [
@@ -2243,26 +2281,39 @@ const LEGEND_ARTISTS = new Set([
   'cyndi lauper','duran duran','tina turner','culture club','hall and oates',
   'rick springfield','pat benatar','huey lewis','wham','eurythmics',
   'blondie','talking heads','simple minds','men at work','foreigner',
+  'bonnie tyler','toto','tears for fears','rick astley','billy idol','joan jett',
   // 80s ES
   'flans','timbiriche','pandora','daniela romo','yuri','alaska','virus',
   'menudo','magneto','kabah','marisela','lucero','emmanuel',
+  'juan gabriel','miguel bose','miguel bosé','ricardo montaner','franco de vita',
   // 90s EN
   'backstreet boys','no doubt','spice girls','nsync',"destiny's child",
   'alanis morissette','britney spears','ace of base','michael bolton','bryan adams',
   'savage garden','matchbox twenty','third eye blind','goo goo dolls','sheryl crow','jewel',
+  'aqua','hanson','smash mouth','oasis','nirvana','natalie imbruglia','hootie & the blowfish','hootie and the blowfish',
+  // 2000s EN
+  'the killers','black eyed peas','the black eyed peas','nelly','gwen stefani','pussycat dolls','the pussycat dolls',
+  'fall out boy','linkin park','amy winehouse',
+  // 2000s ES
+  'rbd','la oreja de van gogh','aventura','belinda','julieta venegas','kudai',
+  // Pop (recent)
+  'olivia rodrigo','harry styles','sabrina carpenter','chappell roan','miley cyrus','sia','billie eilish','cher',
   // 90s ES
   'maldita vecindad','la mosca tse tse','selena quintanilla',
   'ricky martin','alejandro sanz','illya kuryaki',
   'gloria estefan','paulina rubio','luis miguel','enrique iglesias',
-  'cristian castro','ov7',
+  'cristian castro','ov7','shakira','thalia','laura pausini','ricardo arjona','carlos vives',
   // 70s EN
   'fleetwood mac','the eagles','david bowie','bee gees','abba',
   'donna summer','earth wind fire','cat stevens','billy joel',
   'carole king','diana ross','gladys knight','roberta flack','barry white',
   'commodores','james taylor','carly simon','curtis mayfield',
+  'carpenters','gloria gaynor','village people','jackson 5','the jackson 5','olivia newton-john',
+  'neil diamond','rod stewart','kc and the sunshine band','kc & the sunshine band',
   // 70s ES
   'camilo sesto','roberto carlos','raphael','jose luis rodriguez','rocio durcal',
   'los angeles negros','pastor lopez','leo dan','alberto cortez','dyango',
+  'nino bravo','sandro','mocedades','julio iglesias',
   // Throwbacks
   'frank sinatra','nat king cole','elvis presley','ray charles','sam cooke',
   'chuck berry','the temptations','the supremes','smokey robinson',
@@ -2295,6 +2346,11 @@ const LEGEND_ARTISTS = new Set([
   'pedro vargas','lucho gatica','trio los panchos','ibrahim ferrer','bobby capo',
   'marco antonio solis','vikki carr','eydie gorme','julio iglesias',
   'maria dolores pradera','libertad lamarque','antonio machin',
+  'julio jaramillo','javier solis','javier solís',
+  // Bachata
+  'romeo santos','prince royce','frank reyes','anthony santos','raulin rodriguez',
+  'zacarias ferreira','hector acosta','luis vargas','joe veras','monchy & alexandra','monchy y alexandra',
+  'xtreme','toby love','leslie grace','elvis martinez','yoskar sarante','kiko rodriguez',
   // Reggaeton
   'daddy yankee','don omar','tego calderon','j balvin','bad bunny','nicky jam',
   'zion y lennox','yandel','farruko','ivy queen','ozuna','maluma','karol g','alexis y fido',
@@ -2305,6 +2361,7 @@ const ERA_RANGES = {
   "70s": { core: [1970,1979], wide: [1967,1979] },
   "80s": { core: [1980,1989], wide: [1975,1993] },
   "90s": { core: [1990,1999], wide: [1985,2004] },
+  "2000s": { core: [2000,2009], wide: [1997,2012] },
   "2010s": { core: [2010,2019], wide: [2006,2023] }
 };
 
@@ -2368,17 +2425,19 @@ function initGenreGrid(lang) {
     '70s':            'Classic rock, disco, soft rock, Latin 70s',
     '80s':            'Synths, hair metal, new wave',
     '90s':            'Grunge, pop, alternative, boy bands',
+    '2000s':          'Y2K pop, pop punk, rock en español',
     '2010s':          'Indie pop, EDM era, recent hits',
     'Throwbacks':     'Oldies, Sinatra, Elvis, Motown',
     'Latin Pop':      'Shakira, Ricky Martin, Enrique, Gloria',
     'Banda & Norteño':'Los Bukis, Bronco, Vicente, Banda MS',
     'Salsa':          'Cali, NY, tropical classics',
     'Merengue':       'Dominican dance floor hits',
+    'Bachata':        'Romeo, Aventura, guitar heartbreak',
     'Boleros':        'Romantic ballads, Latin standards',
     'Reggaeton':      'Perreo, urbano, Latin trap',
   };
 
-  const BILINGUAL_GENRES = new Set(['Rock', '70s', '80s', '90s', 'Latin Pop', 'Banda & Norteño']);
+  const BILINGUAL_GENRES = new Set(['Rock', '70s', '80s', '90s', '2000s', 'Latin Pop', 'Banda & Norteño']);
 
   const allGenres = [...GENRES.EN, ...GENRES.ES];
   const grid = document.getElementById('genre-grid');
@@ -2421,7 +2480,7 @@ window.startGame = async () => {
   const players = [...inputs].map(i => i.value.trim()).filter(Boolean);
   if (!players.length) return showToast('Add at least one player!');
 
-  const BILINGUAL = new Set(['Rock', '70s', '80s', '90s', 'Latin Pop', 'Banda & Norteño']);
+  const BILINGUAL = new Set(['Rock', '70s', '80s', '90s', '2000s', 'Latin Pop', 'Banda & Norteño']);
   const selectedGenres = getSelectedGenres().filter(g => {
     if (G.lang === 'EN') return GENRES.EN.includes(g); // EN-only + bilingual
     if (G.lang === 'ES') return GENRES.ES.includes(g) || BILINGUAL.has(g); // ES-only + bilingual
@@ -2780,12 +2839,14 @@ function scoreTrack(track, genre, artistCounts) {
 
   // Kill tracks whose title IS the genre name (e.g. "Merengue Dominicano", "Salsa Romántica", "Bolero")
   const genreKillTitles = {
+    'Bachata':        ['bachata','bachata romantica','bachata romántica','bachata mix','bachata hits'],
     'Merengue':       ['merengue dominicano','merengue tropical','merengue bailable','merengue clasico','merengue clásico'],
     'Salsa':          ['salsa romantica','salsa romántica','salsa clasica','salsa clásica','salsa tropical'],
     'Boleros':        ['boleros romanticos','boleros románticos','bolero y habaneras','bolero sangriento'],
     'R&B':            ['r&b'],
     '80s':            ["80's",'80s','80s pop','80s rock','80s hits'],
     '90s':            ["90's",'90s','90s pop','90s rock','90s hits'],
+    '2000s':          ["2000's",'2000s','2000s pop','2000s hits','00s hits'],
     '70s':            ["70's",'70s','70s pop','70s rock','70s hits','70s classics'],
     'Rock':           ['rock','rock hits','rock classics'],
     'Latin Pop':      ['latin pop','latin hits','pop latino','exitos latinos'],
@@ -3172,7 +3233,7 @@ function showLoading(genre) {
   const genreEmojis = {
     'Pop': '🎵', 'Rock': '🎸', 'R&B': '🎙️', 'Disney Classics': '✨',
     'Country': '🤠', 'Hip-Hop/Rap': '🎤', '70s': '🕺', '80s': '📼', '90s': '💿',
-    '2010s': '📱', 'Throwbacks': '🕰️', 'Latin Pop': '🌟', 'Banda & Norteño': '🎺', 'Salsa': '💃', 'Merengue': '🥁',
+    '2000s': '🎧', '2010s': '📱', 'Throwbacks': '🕰️', 'Latin Pop': '🌟', 'Banda & Norteño': '🎺', 'Salsa': '💃', 'Merengue': '🥁', 'Bachata': '💔',
     'Boleros': '🌹', 'Reggaeton': '🔥'
   };
   const emoji = genre ? (genreEmojis[genre] || '🎵') : '🎵';
