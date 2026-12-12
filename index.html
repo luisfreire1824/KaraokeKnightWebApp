@@ -3030,7 +3030,10 @@ function scoreTrack(track, genre, artistCounts) {
 
   // Tighter artist flooding — but exempt legend artists
   const isLegend = LEGEND_ARTISTS.has(artist) || [...LEGEND_ARTISTS].some(l => artist.includes(l));
-  if (!isLegend) {
+  // Musicals: cast albums credit one artist on every track ("Original Broadway Cast of …"),
+  // so the flooding penalty would wipe the whole genre. The 2-per-artist cap still applies.
+  const floodExempt = genre === 'Musicals';
+  if (!isLegend && !floodExempt) {
     const artistCount = artistCounts[artist] || 0;
     if (artistCount === 1) score -= 25;
     else if (artistCount === 2) score -= 55;
