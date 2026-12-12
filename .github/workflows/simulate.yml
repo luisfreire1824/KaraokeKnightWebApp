@@ -13,7 +13,7 @@ permissions:
 jobs:
   simulate:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -29,7 +29,6 @@ jobs:
       - name: Play simulated rounds
         run: node tests/simulate.cjs
         env:
-          KK_PAUSE_MS: '40000'
 
       - name: Save results to the sim-results branch
         if: always()

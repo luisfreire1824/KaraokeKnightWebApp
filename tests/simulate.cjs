@@ -11,8 +11,10 @@ const fs = require('fs');
 const path = require('path');
 
 const URL_ = process.env.KK_URL || 'https://luisfreire1824.github.io/KaraokeKnightWebApp/';
-const PAUSE = parseInt(process.env.KK_PAUSE_MS || '40000', 10);
-const ONLY = (process.env.KK_GENRES || '').split(',').map(s => s.trim()).filter(Boolean);
+const PAUSE = parseInt(process.env.KK_PAUSE_MS || '75000', 10);
+const RETRY_WAIT = parseInt(process.env.KK_RETRY_MS || '150000', 10);
+const GENRE_FILE = path.join(__dirname, 'sim-genres.txt');
+const ONLY = (process.env.KK_GENRES || (fs.existsSync(GENRE_FILE) ? fs.readFileSync(GENRE_FILE, 'utf8') : '')).split(/[,\n]/).map(s => s.trim()).filter(Boolean);
 const OUT = path.join(__dirname, '..', 'sim-results');
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -116,12 +118,15 @@ async function duetSim(browser, players) {
       const counts = {}; pairs.flat().forEach(p => counts[p] = (counts[p] || 0) + 1);
       const double = Object.keys(counts).find(k => counts[k] === 2) || null;
       const shown = await cards(page);
-      let idx = 0;
       for (const pair of pairs) {
         const picker = pair.find(p => p !== double);
         await page.evaluate(p => window.switchActivePlayer(p), picker);
         await page.waitForTimeout(100);
-        await page.evaluate(i => window.pickSong(i), idx++);
+        const free = await page.$$eval('.song-card', els => els.map((e, i) => e.classList.contains('disabled') ? -1 : i).filter(i => i >= 0));
+        if (!free.length) { await page.evaluate(() => window.showMore()); await page.waitForTimeout(500); }
+        const free2 = await page.$$eval('.song-card', els => els.map((e, i) => e.classList.contains('disabled') ? -1 : i).filter(i => i >= 0));
+        if (!free2.length) throw new Error('No pickable duet songs left for ' + picker);
+        await page.evaluate(i => window.pickSong(i), free2[0]);
         await page.waitForTimeout(200);
         await page.evaluate(() => window.dismissHandoff && window.dismissHandoff());
       }
@@ -157,7 +162,15 @@ async function duetSim(browser, players) {
 
   const pools = [];
   for (const [i, [g, lang]] of runs.entries()) {
-    const res = await poolForGenre(browser, g, lang);
+    let res = await poolForGenre(browser, g, lang);
+    // iTunes throttles bursts of searches. If a lot failed, cool down and try once more.
+    if (res.itunes.failed > res.itunes.ok / 3) {
+      console.log(`  ${g} (${lang}): ${res.itunes.failed} searches blocked, cooling down and retrying`);
+      await sleep(RETRY_WAIT);
+      const retry = await poolForGenre(browser, g, lang);
+      retry.retried = true;
+      if (retry.itunes.failed <= res.itunes.failed) res = retry;
+    }
     pools.push(res);
     console.log(`[${i + 1}/${runs.length}] ${g} (${lang}): ${res.songs.length} songs, ${new Set(res.songs.map(s => s.artist)).size} artists, iTunes ok=${res.itunes.ok} failed=${res.itunes.failed}`);
     if (i < runs.length - 1) await sleep(PAUSE);
@@ -180,7 +193,7 @@ async function duetSim(browser, players) {
   for (const p of pools) {
     const artists = new Set(p.songs.map(s => s.artist)).size;
     const flag = p.errors.length ? 'ERROR' : p.itunes.failed > p.itunes.ok ? 'RATE-LIMITED?' : p.songs.length < 12 ? 'THIN' : '';
-    md.push(`| ${p.genre} | ${p.lang} | ${p.songs.length} | ${artists} | ${p.itunes.ok}/${p.itunes.failed} | ${flag} |`);
+    md.push(`| ${p.genre} | ${p.lang} | ${p.songs.length} | ${artists} | ${p.itunes.ok}/${p.itunes.failed}${p.retried ? ' (retried)' : ''} | ${flag} |`);
   }
   md.push(``, `## Duets`, ``);
   for (const d of duets) {
