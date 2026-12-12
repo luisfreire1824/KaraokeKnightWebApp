@@ -1596,7 +1596,7 @@ const flagsCol = collection(db, "karaoke-knight-flags");
 // Cap scales per genre based on realistic pool size — bigger genres can remember more
 // without starving the pool, smaller genres need a tighter cap.
 const GENRE_HISTORY_CAPS = {
-  'Pop': 200, 'Rock': 180, 'R&B': 160, 'Disney Classics': 80,
+  'Pop': 200, 'Rock': 180, 'R&B': 160, 'Disney Classics': 100, 'Musicals': 120, 'Duets': 120, 'Cumbia': 120,
   'Country': 160, 'Hip-Hop/Rap': 180, '70s': 170, '80s': 180, '90s': 180,
   '2000s': 150, '2010s': 170, 'Throwbacks': 140, 'Latin Pop': 160, 'Banda & Norteño': 130,
   'Salsa': 140, 'Merengue': 120, 'Bachata': 120, 'Boleros': 130, 'Reggaeton': 140,
@@ -1975,8 +1975,8 @@ let _flagTargetIdx = null;
 
 // ── GENRES ──
 const GENRES = {
-  EN: ["Pop","Rock","R&B","Disney Classics","Country","Hip-Hop/Rap","70s","80s","90s","2000s","2010s","Throwbacks","Latin Pop","Banda & Norteño"],
-  ES: ["Salsa","Merengue","Bachata","Boleros","Reggaeton"]
+  EN: ["Pop","Rock","R&B","Disney Classics","Musicals","Duets","Country","Hip-Hop/Rap","70s","80s","90s","2000s","2010s","Throwbacks","Latin Pop","Banda & Norteño"],
+  ES: ["Salsa","Merengue","Bachata","Cumbia","Boleros","Reggaeton"]
 };
 
 const GENRE_SEARCH_TERMS = {
@@ -2030,8 +2030,41 @@ const GENRE_SEARCH_TERMS = {
     "moana soundtrack", "tangled soundtrack", "encanto soundtrack",
     "mulan soundtrack", "pocahontas soundtrack",
     "coco disney soundtrack", "brave disney soundtrack",
-    "princess and the frog soundtrack", "sleeping beauty disney songs"
+    "princess and the frog soundtrack", "sleeping beauty disney songs",
+    "hercules disney soundtrack", "tarzan phil collins", "jungle book disney songs",
+    "cinderella disney songs", "mary poppins songs", "hunchback of notre dame disney songs",
+    "high school musical", "toy story songs", "snow white disney songs"
   ], countries: ["US"] },
+
+  "Musicals": { terms: [
+    "grease soundtrack", "mamma mia soundtrack", "wicked original broadway cast",
+    "the greatest showman soundtrack", "les miserables original cast",
+    "hamilton original broadway cast", "phantom of the opera original cast",
+    "rent original broadway cast", "chicago movie soundtrack", "hairspray soundtrack",
+    "dear evan hansen original broadway cast", "the sound of music soundtrack",
+    "west side story soundtrack", "moulin rouge soundtrack", "dreamgirls soundtrack",
+    "la la land soundtrack", "jesus christ superstar", "fiddler on the roof soundtrack",
+    "little shop of horrors soundtrack", "rocky horror picture show soundtrack"
+  ], countries: ["US"] },
+
+  "Duets": {
+    termsEN: [
+      "kenny rogers dolly parton", "elton john kiki dee", "lady gaga bradley cooper",
+      "lionel richie diana ross", "john travolta olivia newton-john",
+      "marvin gaye tammi terrell", "sonny and cher", "bill medley jennifer warnes",
+      "peabo bryson regina belle", "peabo bryson celine dion", "brandy monica",
+      "lady a need you now", "tim mcgraw faith hill", "kid rock sheryl crow",
+      "jason mraz colbie caillat", "beyonce jay z", "the weeknd ariana grande",
+      "frank sinatra nancy sinatra"
+    ],
+    termsES: [
+      "pimpinela", "monchy y alexandra", "ha-ash", "shakira alejandro sanz",
+      "rocio durcal juan gabriel", "alejandro fernandez christina aguilera",
+      "luis fonsi demi lovato", "carlos vives shakira", "sebastian yatra tini",
+      "jennifer lopez marc anthony", "romeo santos usher", "prince royce shakira"
+    ],
+    countries: ["US","MX"]
+  },
 
   "Country": { terms: [
     "johnny cash", "dolly parton", "kenny rogers",
@@ -2230,6 +2263,15 @@ const GENRE_SEARCH_TERMS = {
     "elvis martinez", "yoskar sarante", "kiko rodriguez"
   ], countries: ["MX","US"] },
 
+  "Cumbia": { terms: [
+    "los angeles azules", "selena cumbia", "la sonora dinamita",
+    "celso piña", "rodolfo aicardi", "kumbia kings",
+    "grupo cañaveral", "margarita la diosa de la cumbia", "sonora santanera",
+    "los askis", "fito olivares", "americo cumbia",
+    "gilda cumbia", "los palmeras", "aniceto molina",
+    "lizandro meza", "los hermanos flores", "carlos vives"
+  ], countries: ["MX","US"] },
+
   "Reggaeton": { terms: [
     "daddy yankee", "don omar", "tego calderon",
     "wisin yandel", "j balvin", "bad bunny",
@@ -2347,6 +2389,12 @@ const LEGEND_ARTISTS = new Set([
   'marco antonio solis','vikki carr','eydie gorme','julio iglesias',
   'maria dolores pradera','libertad lamarque','antonio machin',
   'julio jaramillo','javier solis','javier solís',
+  // Cumbia
+  'los angeles azules','los ángeles azules','la sonora dinamita','celso piña','celso pina','rodolfo aicardi',
+  'kumbia kings','a.b. quintanilla','grupo cañaveral','margarita la diosa de la cumbia','sonora santanera',
+  'los askis','fito olivares','americo','gilda','los palmeras','aniceto molina','lizandro meza','los hermanos flores',
+  // Duets
+  'pimpinela','lady a','lady antebellum','peabo bryson','bill medley','kid rock','jason mraz','the weeknd',
   // Bachata
   'romeo santos','prince royce','frank reyes','anthony santos','raulin rodriguez',
   'zacarias ferreira','hector acosta','luis vargas','joe veras','monchy & alexandra','monchy y alexandra',
@@ -2420,6 +2468,8 @@ function initGenreGrid(lang) {
     'Rock':           'Classic rock to modern anthems',
     'R&B':            'Neo soul, classic R&B, slow jams',
     'Disney Classics':'Iconic songs from the films',
+    'Musicals':       'Broadway and movie musicals',
+    'Duets':          'Grab a partner, two-voice classics',
     'Country':        'Nashville, honky-tonk, crossover',
     'Hip-Hop/Rap':    'Golden era to modern rap',
     '70s':            'Classic rock, disco, soft rock, Latin 70s',
@@ -2433,11 +2483,12 @@ function initGenreGrid(lang) {
     'Salsa':          'Cali, NY, tropical classics',
     'Merengue':       'Dominican dance floor hits',
     'Bachata':        'Romeo, Aventura, guitar heartbreak',
+    'Cumbia':         'Ángeles Azules, Sonora Dinamita, Selena',
     'Boleros':        'Romantic ballads, Latin standards',
     'Reggaeton':      'Perreo, urbano, Latin trap',
   };
 
-  const BILINGUAL_GENRES = new Set(['Rock', '70s', '80s', '90s', '2000s', 'Latin Pop', 'Banda & Norteño']);
+  const BILINGUAL_GENRES = new Set(['Rock', '70s', '80s', '90s', '2000s', 'Duets', 'Latin Pop', 'Banda & Norteño']);
 
   const allGenres = [...GENRES.EN, ...GENRES.ES];
   const grid = document.getElementById('genre-grid');
@@ -2480,7 +2531,7 @@ window.startGame = async () => {
   const players = [...inputs].map(i => i.value.trim()).filter(Boolean);
   if (!players.length) return showToast('Add at least one player!');
 
-  const BILINGUAL = new Set(['Rock', '70s', '80s', '90s', '2000s', 'Latin Pop', 'Banda & Norteño']);
+  const BILINGUAL = new Set(['Rock', '70s', '80s', '90s', '2000s', 'Duets', 'Latin Pop', 'Banda & Norteño']);
   const selectedGenres = getSelectedGenres().filter(g => {
     if (G.lang === 'EN') return GENRES.EN.includes(g); // EN-only + bilingual
     if (G.lang === 'ES') return GENRES.ES.includes(g) || BILINGUAL.has(g); // ES-only + bilingual
@@ -2839,6 +2890,7 @@ function scoreTrack(track, genre, artistCounts) {
 
   // Kill tracks whose title IS the genre name (e.g. "Merengue Dominicano", "Salsa Romántica", "Bolero")
   const genreKillTitles = {
+    'Cumbia':         ['cumbia','cumbias','cumbia mix','cumbias para bailar','cumbia sonidera','cumbias sonideras'],
     'Bachata':        ['bachata','bachata romantica','bachata romántica','bachata mix','bachata hits'],
     'Merengue':       ['merengue dominicano','merengue tropical','merengue bailable','merengue clasico','merengue clásico'],
     'Salsa':          ['salsa romantica','salsa romántica','salsa clasica','salsa clásica','salsa tropical'],
@@ -2859,6 +2911,22 @@ function scoreTrack(track, genre, artistCounts) {
   if (genre === 'Disney Classics') {
     if (!track.previewUrl) score -= 100;
     if (artist.includes('orchestra') || artist.includes('score') || artist.includes('giacchino') || artist.includes('instrumental')) score -= 150;
+  }
+
+  // Musicals: same no-vocals guard as Disney, plus overtures and other non-songs
+  if (genre === 'Musicals') {
+    if (!track.previewUrl) score -= 100;
+    if (artist.includes('orchestra') || artist.includes('instrumental')) score -= 150;
+    const nonSongs = ['overture','entr\'acte','entracte','underscore','playoff','play off','bows','exit music','finale ultimo','prologue'];
+    if (nonSongs.some(w => title.includes(w))) score -= 150;
+  }
+
+  // Duets: keep only tracks with two credited voices (or known duo acts)
+  if (genre === 'Duets') {
+    const duoActs = ['pimpinela','ha*ash','ha-ash','ha ash','lady a','lady antebellum','monchy'];
+    const twoArtists = /( & | and | y |, | with | feat| ft\.| x )/.test(artist);
+    const twoInTitle = /(feat\.|ft\.|\(with |\[with |duet|a dúo|a duo|con )/.test(title);
+    if (!twoArtists && !twoInTitle && !duoActs.some(a => artist.includes(a))) score -= 200;
   }
 
   // Soft junk penalties — added "mix" as standalone word to catch things like "(Def Thrill Mix)"
@@ -3231,7 +3299,7 @@ function renderRound() {
 
 function showLoading(genre) {
   const genreEmojis = {
-    'Pop': '🎵', 'Rock': '🎸', 'R&B': '🎙️', 'Disney Classics': '✨',
+    'Pop': '🎵', 'Rock': '🎸', 'R&B': '🎙️', 'Disney Classics': '✨', 'Musicals': '🎭', 'Duets': '💑', 'Cumbia': '🪗',
     'Country': '🤠', 'Hip-Hop/Rap': '🎤', '70s': '🕺', '80s': '📼', '90s': '💿',
     '2000s': '🎧', '2010s': '📱', 'Throwbacks': '🕰️', 'Latin Pop': '🌟', 'Banda & Norteño': '🎺', 'Salsa': '💃', 'Merengue': '🥁', 'Bachata': '💔',
     'Boleros': '🌹', 'Reggaeton': '🔥'
