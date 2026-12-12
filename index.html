@@ -3318,7 +3318,7 @@ function renderRound() {
       <div class="sticky-round-pill">Round ${G.currentRound} / ${G.totalRounds}</div>
     </div>
     <div class="player-tabs">${tabs}</div>
-    ${duetBannerHtml(round.duet, 'Pick a duet and sing it together')}
+    ${duetBannerHtml(round.duet, 'Pick one duet together — one pick counts for both of you')}
 
     <details class="picks-panel-sticky" ${picksCount > 0 ? 'open' : ''}>
       <summary style="cursor:pointer;font-size:0.72rem;font-weight:600;color:var(--accent);text-transform:uppercase;letter-spacing:0.1em;list-style:none;display:flex;align-items:center;gap:0.4rem;padding:0.5rem 0">
@@ -3381,12 +3381,19 @@ window.pickSong = async (idx) => {
     round.picks[me] = song;
     if (round.skips?.[me]) delete round.skips[me];
 
+    // Duets: the pair shares one pick — picking for yourself picks for your partner too
+    const partner = (round.duet && round.duet.includes(me)) ? round.duet.find(p => p !== me) : null;
+    if (partner) {
+      round.picks[partner] = song;
+      if (round.skips?.[partner]) delete round.skips[partner];
+    }
+
     addToDeviceHistory(round.genre, 'picked', [song.trackId]);
 
     stopPreview();
     await saveState();
     renderRound();
-    showToast(`"${song.trackName}" picked! 🎤`);
+    showToast(partner ? `"${song.trackName}" picked for ${me} & ${partner}! 🎤` : `"${song.trackName}" picked! 🎤`);
     checkAllPlayersDone();
 
     const nextUnpicked = G.players.find(p => p !== me && !round.picks[p] && !round.skips?.[p]);
@@ -3547,6 +3554,18 @@ window.nextRound = async () => {
         skipped: !!round.skips?.[p]
       }))
     };
+
+    // Duets: if the pair shares the same song, show it once as "A & B"
+    // (so the recap, karaoke queue and results don't list the duet twice)
+    if (round.duet?.length === 2) {
+      const [a, b] = round.duet;
+      const pa = round.picks[a], pb = round.picks[b];
+      if (pa && pb && pa.trackId === pb.trackId) {
+        roundHistory.picks = roundHistory.picks
+          .filter(x => x.player !== b)
+          .map(x => x.player === a ? { ...x, player: `${a} & ${b}` } : x);
+      }
+    }
 
     // Dedup — don't push the same round twice if nextRound fires more than once
     if (!G.history.some(h => h.round === G.currentRound)) {
