@@ -151,6 +151,11 @@
   .add-player-btn:hover { border-color: var(--accent); color: var(--accent); }
 
   .seg-group { display: flex; gap: 0.4rem; }
+  .duet-banner { display:flex; align-items:center; gap:0.6rem; margin:0.5rem 0 0.75rem; padding:0.6rem 0.8rem; border:1px solid var(--accent2); border-radius:10px; background:rgba(255,92,168,0.08); }
+  .duet-banner-emoji { font-size:1.4rem; }
+  .duet-banner-title { font-size:0.68rem; font-weight:700; text-transform:uppercase; letter-spacing:0.1em; color:var(--accent2); }
+  .duet-banner-names { font-weight:700; font-size:0.95rem; }
+  .duet-banner-sub { font-size:0.7rem; color:var(--muted); }
 
   .seg-btn {
     flex: 1;
@@ -1373,6 +1378,14 @@
     </div>
 
     <div class="field-group">
+      <div class="field-label">Duet Rounds <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0">(two random players team up each round)</span></div>
+      <div class="seg-group" id="duet-seg">
+        <button class="seg-btn active" data-duet="off" onclick="setDuetMode(false, this)">Off</button>
+        <button class="seg-btn" data-duet="on" onclick="setDuetMode(true, this)">On</button>
+      </div>
+    </div>
+
+    <div class="field-group">
       <div class="field-label">Genres</div>
       <div class="genre-select-actions">
         <button class="genre-action-btn" onclick="selectAllGenres()">All</button>
@@ -2437,6 +2450,49 @@ window.changeRounds = (delta) => {
   el.textContent = v;
 };
 
+let _duetMode = false;
+window.setDuetMode = (on, btn) => {
+  _duetMode = !!on;
+  document.querySelectorAll('#duet-seg .seg-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+};
+
+// Pick a random pair of players for this round's duet.
+// Rotates: every possible pair gets a turn before any pair repeats,
+// and the same pair never goes twice in a row.
+function pickDuetPair() {
+  const players = G.players || [];
+  if (players.length < 2) return null;
+  const key = (a, b) => [a, b].sort().join('|');
+  const pairs = [];
+  for (let i = 0; i < players.length; i++)
+    for (let j = i + 1; j < players.length; j++) pairs.push([players[i], players[j]]);
+
+  if (!G.duetPairsUsed) G.duetPairsUsed = [];
+  let available = pairs.filter(([a, b]) => !G.duetPairsUsed.includes(key(a, b)));
+  if (!available.length) {
+    const last = G.duetPairsUsed.at(-1);
+    G.duetPairsUsed = [];
+    available = pairs.filter(([a, b]) => key(a, b) !== last);
+    if (!available.length) available = pairs; // only one possible pair
+  }
+  const pair = available[Math.floor(Math.random() * available.length)];
+  G.duetPairsUsed.push(key(pair[0], pair[1]));
+  return Math.random() < 0.5 ? pair : [pair[1], pair[0]];
+}
+
+function duetBannerHtml(duet, sub) {
+  if (!duet || duet.length !== 2) return '';
+  return `<div class="duet-banner">
+    <div class="duet-banner-emoji">🎤</div>
+    <div>
+      <div class="duet-banner-title">Duet this round</div>
+      <div class="duet-banner-names">${esc(duet[0])} &amp; ${esc(duet[1])}</div>
+      ${sub ? `<div class="duet-banner-sub">${sub}</div>` : ''}
+    </div>
+  </div>`;
+}
+
 window.setLang = (lang, btn) => {
   G.lang = lang;
   document.querySelectorAll('#lang-seg .seg-btn').forEach(b => b.classList.remove('active'));
@@ -2553,6 +2609,8 @@ window.startGame = async () => {
   G.selectedGenres = selectedGenres;
   G.lang = G.lang || 'EN';
   G.groupId = groupId;
+  G.duetMode = _duetMode && players.length >= 2;
+  G.duetPairsUsed = [];
   G.currentRound = 0;
   G.usedGenres = [];
   G.skippedGenres = [];
@@ -2721,7 +2779,8 @@ async function loadRound() {
   G.rounds[roundIdx] = {
     genre,
     shown,
-    picks: {}
+    picks: {},
+    duet: G.duetMode ? pickDuetPair() : null
     // classicPool, wowPool, shownIds intentionally NOT stored on G — kept in memory only
   };
 
@@ -3275,6 +3334,7 @@ function renderRound() {
       <div class="sticky-round-pill">Round ${G.currentRound} / ${G.totalRounds}</div>
     </div>
     <div class="player-tabs">${tabs}</div>
+    ${duetBannerHtml(round.duet, 'Sing one of your picks together')}
 
     <details class="picks-panel-sticky" ${picksCount > 0 ? 'open' : ''}>
       <summary style="cursor:pointer;font-size:0.72rem;font-weight:600;color:var(--accent);text-transform:uppercase;letter-spacing:0.1em;list-style:none;display:flex;align-items:center;gap:0.4rem;padding:0.5rem 0">
@@ -3496,6 +3556,7 @@ window.nextRound = async () => {
     const roundHistory = {
       round: G.currentRound,
       genre: round.genre,
+      duet: round.duet || null,
       picks: G.players.map(p => ({
         player: p,
         song: round.picks[p] || null,
@@ -3590,6 +3651,7 @@ function showRoundRecap(roundHistory, onContinue) {
         <div class="recap-round-label">Round ${roundHistory.round} recap</div>
         <div class="recap-genre">${esc(roundHistory.genre)}</div>
       </div>
+      ${duetBannerHtml(roundHistory.duet, '')}
       ${pickCards}
       <div id="recap-queue-container">${queueSection}</div>
     </div>`;
@@ -3934,7 +3996,7 @@ window.playAgain = () => {
     players: [], totalRounds: 5, lang: 'EN', currentRound: 0,
     currentGenre: '', usedGenres: [], rounds: [], activePlayer: null,
     history: [], gameStatus: null, multiDevice: false, karaokeQueue: null,
-    groupId: null, selectedGenres: [], skippedGenres: []
+    groupId: null, selectedGenres: [], skippedGenres: [], duetMode: false, duetPairsUsed: []
   };
   const url = new URL(window.location.href);
   url.searchParams.delete('game');
@@ -3945,6 +4007,10 @@ window.playAgain = () => {
   initGenreGrid('EN');
   document.querySelectorAll('#lang-seg .seg-btn').forEach(b =>
     b.classList.toggle('active', b.dataset.lang === 'EN')
+  );
+  _duetMode = false;
+  document.querySelectorAll('#duet-seg .seg-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.duet === 'off')
   );
   showScreen('setup');
 };
