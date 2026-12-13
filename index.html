@@ -1875,6 +1875,16 @@ function setGameId(id) {
     // Don't act on updates while the player is still on the join/who-are-you screen
     if (active === 'screen-join' || active === 'screen-link-join') return;
 
+    // The host decides where the game is. Another phone can save a copy that is
+    // behind (it hadn't seen the host move on yet, e.g. a video linked while the
+    // host was loading the next round). Never let that copy roll the host back.
+    if (isHost && (_loadingRound || remote.currentRound !== G.currentRound || remote.gameStatus !== G.gameStatus)) {
+      hostAbsorbStale(remote, active);
+      return;
+    }
+    // Same on player phones: a copy from an earlier round is out of date
+    if (!isHost && G.currentRound && remote.currentRound < G.currentRound) return;
+
     const picksDiffer = JSON.stringify(remote.rounds?.at(-1)?.picks) !==
       JSON.stringify(G.rounds?.at(-1)?.picks);
     const skipsDiffer = JSON.stringify(remote.rounds?.at(-1)?.skips) !==
@@ -1891,13 +1901,16 @@ function setGameId(id) {
       const localPicks = G.rounds?.at(-1)?.picks ? { ...G.rounds.at(-1).picks } : null;
       const localSkips = G.rounds?.at(-1)?.skips ? { ...G.rounds.at(-1).skips } : null;
       const localRound = G.currentRound;
+      const localGenre = G.rounds?.at(-1)?.genre;
+      const localSeen = G.seenTrackIdsByGenre;
 
       G = remote;
+      if (localSeen && !G.seenTrackIdsByGenre) G.seenTrackIdsByGenre = localSeen;
 
       // Merge picks — if local device had a pick that remote doesn't, keep it
       // This prevents race conditions where a save echo overwrites a pick
       const remoteLastRound = G.rounds?.at(-1);
-      if (remoteLastRound && localPicks && G.currentRound === localRound) {
+      if (remoteLastRound && localPicks && G.currentRound === localRound && remoteLastRound.genre === localGenre) {
         Object.entries(localPicks).forEach(([player, song]) => {
           if (song && !remoteLastRound.picks[player]) {
             remoteLastRound.picks[player] = song;
@@ -1944,6 +1957,8 @@ function setGameId(id) {
           showRoundRecap(G.history[G.history.length - 1], () => {
             // non-host: wait for next round snapshot
           });
+        } else if (queueDiffers) {
+          renderRecapQueue(G.history[G.history.length - 1]?.round);
         }
         return;
       }
@@ -1953,6 +1968,9 @@ function setGameId(id) {
           showLoading(remote.currentGenre);
           setTimeout(() => renderRound(), 80);
         }
+      } else if (isHost && G.gameStatus === 'recap' && document.querySelector('.recap-wrap')) {
+        // Host is on the recap: a player linked a video. Update the list, stay on the recap.
+        if (queueDiffers) renderRecapQueue(G.history[G.history.length - 1]?.round);
       } else if (active === 'screen-game' && !_rendering) {
         renderRound();
         if (isHost) checkAllPlayersDone();
@@ -1961,6 +1979,55 @@ function setGameId(id) {
       }
     }
   });
+}
+
+// Host got a copy from another phone that doesn't match where the host is
+// (older round, different screen, or the host is mid-way through loading a round).
+// Keep the host's game, take only what players did, then re-save so every phone
+// lines back up with the host.
+function hostAbsorbStale(remote, active) {
+  let changed = false;
+  // Video links added on another phone
+  if (remote.karaokeQueue) {
+    if (!G.karaokeQueue) G.karaokeQueue = {};
+    Object.entries(remote.karaokeQueue).forEach(([roundNum, items]) => {
+      const mine = G.karaokeQueue[roundNum];
+      if (!mine) return;
+      (items || []).forEach((item, i) => {
+        const m = mine[i];
+        if (!m || !item || m.trackName !== item.trackName) return;
+        if (item.videoId && item.videoId !== m.videoId) { m.videoId = item.videoId; m.skipped = false; changed = true; }
+        else if (item.skipped && !m.skipped && !m.videoId) { m.skipped = true; changed = true; }
+      });
+    });
+  }
+  // Picks and skips, only if both copies are on the same round and the host hasn't closed it
+  const idx = G.currentRound - 1;
+  const mineR = G.rounds?.[idx], theirR = remote.rounds?.[idx];
+  if (!_loadingRound && remote.currentRound === G.currentRound && G.gameStatus === 'playing' &&
+      mineR && theirR && mineR.genre === theirR.genre) {
+    Object.entries(theirR.picks || {}).forEach(([p, song]) => {
+      if (song && !mineR.picks[p]) { mineR.picks[p] = song; if (mineR.skips) delete mineR.skips[p]; changed = true; }
+    });
+    Object.entries(theirR.skips || {}).forEach(([p, v]) => {
+      if (v && !mineR.picks[p] && !mineR.skips?.[p]) { (mineR.skips ||= {})[p] = true; changed = true; }
+    });
+  }
+  // A player who joined on their own phone
+  (remote.players || []).forEach(p => { if (!G.players.includes(p)) { G.players.push(p); changed = true; } });
+
+  // Mid-load: loadRound's own save will carry these changes
+  if (_loadingRound) return;
+  saveState();
+  if (!changed) return;
+  if (G.gameStatus === 'recap' && document.querySelector('.recap-wrap')) {
+    renderRecapQueue(G.history[G.history.length - 1]?.round);
+  } else if (G.gameStatus === 'complete' && active === 'screen-results') {
+    renderResults();
+  } else if (G.gameStatus === 'playing' && active === 'screen-game' && !_rendering) {
+    renderRound();
+    checkAllPlayersDone();
+  }
 }
 
 // 7-tap dev panel activation
@@ -2711,8 +2778,19 @@ window.joinGame = async () => {
     if (storedToken && storedToken === G.hostToken) {
       // Restore as host — go straight back into the game
       _myPlayer = G.players[0]; // host is always first player by convention
-      showScreen('game');
-      renderRound();
+      // Go back to where the game actually is, not always the round screen
+      if (G.gameStatus === 'complete') {
+        showResults();
+      } else if (G.gameStatus === 'recap' && G.history?.length) {
+        showScreen('game');
+        showRoundRecap(G.history[G.history.length - 1], async () => {
+          G.gameStatus = 'playing';
+          await loadRound();
+        });
+      } else {
+        showScreen('game');
+        renderRound();
+      }
       showToast(`Welcome back, host! 🎤`);
       return;
     }
@@ -2787,7 +2865,13 @@ window.shareGame = async () => {
 };
 
 // ── GAME ──
+let _loadingRound = false;
 async function loadRound() {
+  _loadingRound = true;
+  try { await loadRoundInner(); } finally { _loadingRound = false; }
+}
+
+async function loadRoundInner() {
   G.currentRound++;
   G.gameStatus = 'playing';
   const genre = pickGenre();
@@ -2832,7 +2916,7 @@ async function loadRound() {
   };
 
   // Cache pools in memory for Show More (host device only)
-  cacheRoundPools(roundIdx, classicPool, wowPool);
+  cacheRoundPools(roundIdx, classicPool, wowPool, genre);
 
   await saveState();
   renderRound();
@@ -3525,7 +3609,9 @@ window.showMore = async () => {
       showToast('Fetching more songs…');
       try {
         const fetched = await fetchAndScore(round.genre);
-        cacheRoundPools(roundIdx, fetched.classicPool, fetched.wowPool);
+        // The host may have skipped the genre while we were fetching
+        if (G.rounds[roundIdx]?.genre !== round.genre) return;
+        cacheRoundPools(roundIdx, fetched.classicPool, fetched.wowPool, round.genre);
         pools = fetched;
       } catch(fetchErr) {
         console.error('[KK] showMore fetch failed:', fetchErr);
@@ -3534,9 +3620,11 @@ window.showMore = async () => {
       }
     }
 
-    const newBatch = buildBatch(pools.classicPool, pools.wowPool, round.shown, 4);
+    const live = G.rounds[roundIdx];
+    if (!live || live.genre !== round.genre) return;
+    const newBatch = buildBatch(pools.classicPool, pools.wowPool, live.shown, 4);
     if (!newBatch.length) return showToast('No more songs available for this genre');
-    round.shown = [...round.shown, ...newBatch];
+    live.shown = [...live.shown, ...newBatch];
 
     if (!G.seenTrackIdsByGenre) G.seenTrackIdsByGenre = {};
     const existing = new Set(G.seenTrackIdsByGenre[round.genre] || []);
@@ -4127,12 +4215,17 @@ function serializeForFirestore(g) {
 // Survives re-renders but not tab close (which is fine — host refetches, joiners use Show More on demand)
 const _roundPoolCache = {};
 
-function cacheRoundPools(roundIdx, classicPool, wowPool) {
-  _roundPoolCache[roundIdx] = { classicPool, wowPool };
+function cacheRoundPools(roundIdx, classicPool, wowPool, genre) {
+  _roundPoolCache[roundIdx] = { classicPool, wowPool, genre };
 }
 
+// Pools are keyed by round number, but Skip Genre keeps the round number and
+// changes the genre, so only hand back pools that match the round's current genre
 function getCachedPools(roundIdx) {
-  return _roundPoolCache[roundIdx] || null;
+  const c = _roundPoolCache[roundIdx];
+  if (!c) return null;
+  if (c.genre && c.genre !== G.rounds?.[roundIdx]?.genre) return null;
+  return c;
 }
 
 async function saveState() {
