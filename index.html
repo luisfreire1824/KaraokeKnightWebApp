@@ -1509,6 +1509,14 @@
   <div class="dev-title">⚙️ Dev Panel</div>
   <div class="dev-sub">Flag data and export tools</div>
 
+  <div class="dev-section-label">Game log</div>
+  <div style="display:flex;gap:0.4rem;margin-bottom:0.5rem">
+    <input id="dev-log-game" class="text-input" placeholder="KK-XXXX" style="flex:1;min-width:0" />
+    <button class="dev-btn" style="width:auto;margin:0" onclick="loadGameLog()">Load</button>
+  </div>
+  <button class="dev-btn" onclick="copyGameLog()">📋 Copy log</button>
+  <div id="dev-log-list" style="font-size:0.72rem;line-height:1.35;max-height:45vh;overflow:auto;margin-bottom:0.8rem"></div>
+
   <div>
     <button class="dev-btn" onclick="exportFlags()">⬇ Export flags as JSON</button>
     <button class="dev-btn" onclick="copyFlags()">📋 Copy to clipboard</button>
@@ -1581,7 +1589,7 @@
 <!-- Firebase -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, doc, collection, onSnapshot, setDoc, addDoc, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, doc, collection, onSnapshot, setDoc, addDoc, getDocs, deleteDoc, query, where } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBZfQUja53oq4KnwVFeYbkA083BdXVl7I8",
@@ -1595,6 +1603,41 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const flagsCol = collection(db, "karaoke-knight-flags");
+
+// ── GAME LOG ──
+// One small entry per save (and per sync conflict) so a real game can be traced
+// afterwards: which phone did what, and which round/screen it thought it was on.
+// Fire-and-forget; never blocks or breaks the game. expireAt lets a Firestore TTL
+// policy clean old entries up automatically.
+const logsCol = collection(db, "karaoke-knight-logs");
+const LOG_CAP_PER_PHONE = 300; // per game
+let _logCount = 0, _logGame = null;
+function logEvent(action, extra = {}) {
+  try {
+    if (!_gameId) return;
+    if (_logGame !== _gameId) { _logGame = _gameId; _logCount = 0; }
+    if (++_logCount > LOG_CAP_PER_PHONE) return;
+    const isHost = !G.hostToken || G.hostToken === effectiveToken(_gameId);
+    const round = G.rounds?.[G.currentRound - 1];
+    const queue = G.karaokeQueue?.[G.currentRound] || [];
+    addDoc(logsCol, {
+      game: _gameId,
+      at: Date.now(),
+      expireAt: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+      phone: _deviceToken.slice(0, 5),
+      role: isHost ? 'host' : 'player',
+      player: _myPlayer || null,
+      action,
+      round: G.currentRound ?? null,
+      genre: round?.genre || G.currentGenre || null,
+      status: G.gameStatus || null,
+      screen: (document.querySelector('.screen.active')?.id || '').replace('screen-', '') || null,
+      picks: round ? Object.values(round.picks || {}).filter(Boolean).length : 0,
+      links: queue.filter(x => x?.videoId).length,
+      ...extra,
+    }).catch(() => {});
+  } catch (e) { /* logging must never break the game */ }
+}
 
 // ── DEVICE-LEVEL CROSS-SESSION HISTORY (localStorage) ──
 // Two buckets per genre: "shown" (soft, evicted first) and "picked" (sticky, evicted last)
@@ -1881,11 +1924,19 @@ function setGameId(id) {
     // behind (it hadn't seen the host move on yet, e.g. a video linked while the
     // host was loading the next round). Never let that copy roll the host back.
     if (isHost && (_loadingRound || remote.currentRound !== G.currentRound || remote.gameStatus !== G.gameStatus)) {
+      logEvent('host kept its game over an out-of-date copy', {
+        fromPhone: (data.writer || '?').slice(0, 5), fromRound: remote.currentRound ?? null,
+        fromStatus: remote.gameStatus || null, fromGenre: remote.rounds?.[remote.currentRound - 1]?.genre || null,
+        whileLoading: _loadingRound,
+      });
       hostAbsorbStale(remote, active);
       return;
     }
     // Same on player phones: a copy from an earlier round is out of date
-    if (!isHost && G.currentRound && remote.currentRound < G.currentRound) return;
+    if (!isHost && G.currentRound && remote.currentRound < G.currentRound) {
+      logEvent('ignored an older copy', { fromPhone: (data.writer || '?').slice(0, 5), fromRound: remote.currentRound ?? null, fromStatus: remote.gameStatus || null });
+      return;
+    }
 
     const picksDiffer = JSON.stringify(remote.rounds?.at(-1)?.picks) !==
       JSON.stringify(G.rounds?.at(-1)?.picks);
@@ -1952,12 +2003,12 @@ function setGameId(id) {
 
       // Re-save the combined copy. Short random wait so two phones restoring at
       // the same moment don't keep overwriting each other.
-      if (needResave) setTimeout(() => saveState(), 150 + Math.random() * 350);
+      if (needResave) setTimeout(() => saveState('restored a dropped link or pick'), 150 + Math.random() * 350);
 
       // Game complete — show results on non-host devices
       // (host already called showResults() locally)
       if (G.gameStatus === 'complete' && !isHost) {
-        if (active !== 'screen-results') showResults();
+        if (active !== 'screen-results') { showResults(); logEvent('followed host to results'); }
         else renderResults(); // already on results — just re-render to sync queue links
         return;
       }
@@ -1969,6 +2020,7 @@ function setGameId(id) {
           showRoundRecap(G.history[G.history.length - 1], () => {
             // non-host: wait for next round snapshot
           });
+          logEvent('followed host to recap');
         } else if (queueDiffers) {
           renderRecapQueue(G.history[G.history.length - 1]?.round);
         }
@@ -1976,6 +2028,7 @@ function setGameId(id) {
       }
 
       if (roundDiffers && !isHost) {
+        logEvent('followed host to new round', { fromRound: localRound });
         if (active === 'screen-game' && !_rendering) {
           showLoading(remote.currentGenre);
           setTimeout(() => renderRound(), 80);
@@ -2030,7 +2083,7 @@ function hostAbsorbStale(remote, active) {
 
   // Mid-load: loadRound's own save will carry these changes
   if (_loadingRound) return;
-  saveState();
+  saveState(changed ? 'host re-synced everyone (kept player changes)' : 'host re-synced everyone');
   if (!changed) return;
   if (G.gameStatus === 'recap' && document.querySelector('.recap-wrap')) {
     renderRecapQueue(G.history[G.history.length - 1]?.round);
@@ -2744,8 +2797,8 @@ window.startGame = async () => {
   saveHostToken(id, _deviceToken); // persist so rejoin works after tab close
 
   _lastSavedAt = 0; // reset so new game's first snapshot isn't suppressed as echo
-  await saveState();
   _myPlayer = players[0]; // host plays as first player by default
+  await saveState('started game');
   showScreen('game');
   await loadRound();
 };
@@ -2790,6 +2843,7 @@ window.joinGame = async () => {
     if (storedToken && storedToken === G.hostToken) {
       // Restore as host — go straight back into the game
       _myPlayer = G.players[0]; // host is always first player by convention
+      logEvent('host rejoined');
       // Go back to where the game actually is, not always the round screen
       if (G.gameStatus === 'complete') {
         showResults();
@@ -2831,7 +2885,7 @@ window.joinAsPlayer = async (name) => {
   G.activePlayer = name;
   // Don't overwrite 'recap' or 'complete' — those are still valid states from the host
   if (G.gameStatus !== 'complete' && G.gameStatus !== 'recap') G.gameStatus = 'playing';
-  await saveState();
+  await saveState('joined as player');
   if (G.gameStatus === 'complete') {
     showResults();
   } else if (G.gameStatus === 'recap') {
@@ -2858,7 +2912,7 @@ window.confirmNewPlayer = async () => {
   G.activePlayer = name;
   // Don't let stale gameStatus persist when a new player joins
   if (G.gameStatus !== 'complete' && G.gameStatus !== 'recap') G.gameStatus = 'playing';
-  await saveState();
+  await saveState('joined as new player');
   showScreen('game');
   renderRound();
   showToast(`Welcome, ${name}! 🎤`);
@@ -2935,7 +2989,7 @@ async function loadRoundInner() {
   // Cache pools in memory for Show More (host device only)
   cacheRoundPools(roundIdx, classicPool, wowPool, genre);
 
-  await saveState();
+  await saveState('loaded round');
   renderRound();
 }
 
@@ -3577,7 +3631,7 @@ window.pickSong = async (idx) => {
     addToDeviceHistory(round.genre, 'picked', [song.trackId]);
 
     stopPreview();
-    await saveState();
+    await saveState('picked song');
     renderRound();
     showToast(partner ? `"${song.trackName}" picked for ${me} & ${partner}! 🎤` : `"${song.trackName}" picked! 🎤`);
     checkAllPlayersDone();
@@ -3606,7 +3660,7 @@ window.unpickSong = async (idx) => {
     _myPickedFor.delete(me);
     if (partner && round.picks[partner]) { round.picks[partner] = null; _myPickedFor.delete(partner); }
     stopPreview();
-    await saveState();
+    await saveState('unpicked song');
     renderRound();
     showToast(partner ? `Pick cleared for ${me} & ${partner}` : 'Pick cleared');
   } finally {
@@ -3625,7 +3679,7 @@ window.skipRound = async () => {
   if (!round.skips) round.skips = {};
   round.skips[me] = true;
   if (round.picks[me]) delete round.picks[me];
-  await saveState(); // all devices save picks/skips — this is lightweight player action state
+  await saveState('sat out'); // all devices save picks/skips — this is lightweight player action state
   renderRound();
   showToast(`${me} is sitting this one out`);
   if (isHost) checkAllPlayersDone();
@@ -3635,7 +3689,7 @@ window.unskipRound = async () => {
   const me = _myPlayer || G.players[0];
   const round = G.rounds[G.currentRound - 1];
   if (round.skips?.[me]) delete round.skips[me];
-  await saveState();
+  await saveState('stopped sitting out');
   renderRound(); // renderRound resets button styles naturally
 };
 
@@ -3673,7 +3727,7 @@ window.showMore = async () => {
 
     addToDeviceHistory(round.genre, 'shown', newBatch.map(s => s.trackId));
 
-    await saveState();
+    await saveState('showed more songs');
     renderRound();
   } catch(e) {
     console.error('[KK] showMore error:', e);
@@ -3796,11 +3850,11 @@ window.nextRound = async () => {
 
     if (G.currentRound >= G.totalRounds) {
       G.gameStatus = 'complete';
-      await saveState();
+      await saveState('ended game');
       showResults();
     } else {
       G.gameStatus = 'recap';
-      await saveState();
+      await saveState('ended round, recap');
       showRoundRecap(roundHistory, async () => {
         G.gameStatus = 'playing';
         await loadRound();
@@ -3903,7 +3957,7 @@ function showRoundRecap(roundHistory, onContinue) {
       // Clear karaokeQueue for this round since recap didn't complete
       const reopenedRound = G.currentRound;
       if (G.karaokeQueue?.[reopenedRound]) delete G.karaokeQueue[reopenedRound];
-      await saveState();
+      await saveState('reopened round');
       skipBtn.style.display = '';
       nextBtn.textContent = 'Next Round →';
       nextBtn.disabled = false;
@@ -3925,6 +3979,7 @@ function showRoundRecap(roundHistory, onContinue) {
 window.skipGenre = async () => {
   if (G.hostToken && G.hostToken !== effectiveToken(_gameId)) return;
   const skipped = G.currentGenre;
+  logEvent('skipped genre', { skippedGenre: skipped });
   G.usedGenres = G.usedGenres.filter(g => g !== skipped);
   if (!G.skippedGenres) G.skippedGenres = [];
   if (!G.skippedGenres.includes(skipped)) G.skippedGenres.push(skipped);
@@ -4152,7 +4207,7 @@ window.selectYTVideo = async (videoId) => {
   G.karaokeQueue[roundNum][idx].videoId = videoId;
   G.karaokeQueue[roundNum][idx].skipped = false;
   _myLinks.add(`${roundNum}:${idx}:${videoId}`);
-  await saveState();
+  await saveState('linked video');
   prefix.startsWith('recap') ? renderRecapQueue(roundNum) : renderResults();
   showToast('Video linked! ✅');
 };
@@ -4181,7 +4236,7 @@ window.queueSaveLink = async (prefix, roundNum, i, url) => {
   G.karaokeQueue[roundNum][i].videoId = videoId;
   G.karaokeQueue[roundNum][i].skipped = false;
   _myLinks.add(`${roundNum}:${i}:${videoId}`);
-  await saveState();
+  await saveState('linked video (pasted)');
   prefix.startsWith('recap') ? renderRecapQueue(roundNum) : renderResults();
   showToast('Video linked! ✅');
 };
@@ -4190,7 +4245,7 @@ window.queueClearLink = async (prefix, roundNum, i) => {
   const old = G.karaokeQueue?.[roundNum]?.[i]?.videoId;
   if (old) _myLinks.delete(`${roundNum}:${i}:${old}`);
   if (G.karaokeQueue?.[roundNum]?.[i]) G.karaokeQueue[roundNum][i].videoId = null;
-  await saveState();
+  await saveState('cleared video link');
   prefix.startsWith('recap') ? renderRecapQueue(roundNum) : renderResults();
 };
 
@@ -4198,13 +4253,13 @@ window.queueSkip = async (prefix, roundNum, i) => {
   const old = G.karaokeQueue?.[roundNum]?.[i]?.videoId;
   if (old) _myLinks.delete(`${roundNum}:${i}:${old}`);
   if (G.karaokeQueue?.[roundNum]?.[i]) { G.karaokeQueue[roundNum][i].skipped = true; G.karaokeQueue[roundNum][i].videoId = null; }
-  await saveState();
+  await saveState('skipped video');
   prefix.startsWith('recap') ? renderRecapQueue(roundNum) : renderResults();
 };
 
 window.queueUnskip = async (prefix, roundNum, i) => {
   if (G.karaokeQueue?.[roundNum]?.[i]) G.karaokeQueue[roundNum][i].skipped = false;
-  await saveState();
+  await saveState('unskipped video');
   prefix.startsWith('recap') ? renderRecapQueue(roundNum) : renderResults();
 };
 
@@ -4274,8 +4329,9 @@ function getCachedPools(roundIdx) {
   return c;
 }
 
-async function saveState() {
+async function saveState(action = 'saved') {
   if (!_gameRef) return;
+  logEvent(action);
   try {
     _lastSavedAt = Date.now(); // set BEFORE await so echo is suppressed when it arrives
     const slim = serializeForFirestore(G);
@@ -4325,8 +4381,43 @@ window.submitFlag = async (reason) => {
 // ── DEV PANEL ──
 async function openDevPanel() {
   document.getElementById('dev-panel').classList.add('visible');
+  const box = document.getElementById('dev-log-game');
+  if (box && !box.value && _gameId) box.value = _gameId;
+  if (box?.value) loadGameLog();
   await refreshDevPanel();
 }
+
+let _lastLogLines = [];
+window.loadGameLog = async () => {
+  const id = (document.getElementById('dev-log-game').value || '').trim().toUpperCase();
+  const list = document.getElementById('dev-log-list');
+  if (!id) { list.textContent = 'Enter a game code'; return; }
+  list.textContent = 'Loading…';
+  try {
+    const snap = await getDocs(query(logsCol, where('game', '==', id)));
+    const rows = snap.docs.map(d => d.data()).sort((a, b) => a.at - b.at);
+    if (!rows.length) { list.textContent = 'No log entries for ' + id; _lastLogLines = []; return; }
+    const t0 = rows[0].at;
+    _lastLogLines = rows.map(r => {
+      const t = new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const who = `${r.role === 'host' ? 'HOST' : 'player'} ${r.player || '?'} [${r.phone}]`;
+      const where_ = `R${r.round ?? '?'} ${r.status || '-'} · ${r.genre || '-'} · on ${r.screen || '-'} · picks ${r.picks} · links ${r.links}`;
+      const from = r.fromRound != null ? ` · from ${r.fromPhone ? '[' + r.fromPhone + '] ' : ''}R${r.fromRound} ${r.fromStatus || ''}${r.fromGenre ? ' ' + r.fromGenre : ''}${r.whileLoading ? ' (while loading)' : ''}` : '';
+      const extra = r.skippedGenre ? ` · skipped ${r.skippedGenre}` : '';
+      return `${t}  ${who}  ${r.action}  |  ${where_}${from}${extra}`;
+    });
+    const flagged = a => /out-of-date|older copy|restored|rejoined/.test(a);
+    list.innerHTML = rows.map((r, i) => `<div style="padding:0.25rem 0;border-bottom:1px solid var(--border);${flagged(r.action) ? 'color:#ffb35c' : ''}">${esc(_lastLogLines[i])}</div>`).reverse().join('');
+  } catch (e) {
+    list.innerHTML = '<span style="color:#ff5c5c">Could not read the log. Firestore rules may need to allow the karaoke-knight-logs collection.</span>';
+  }
+};
+
+window.copyGameLog = async () => {
+  if (!_lastLogLines.length) return showToast('Load a log first');
+  try { await navigator.clipboard.writeText(_lastLogLines.join('\n')); showToast('Log copied'); }
+  catch (e) { showToast('Could not copy'); }
+};
 
 window.closeDevPanel = () => {
   document.getElementById('dev-panel').classList.remove('visible');

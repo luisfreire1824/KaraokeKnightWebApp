@@ -36,6 +36,8 @@ export async function getDoc(ref){ const d = store[ref.path]; return { exists: (
 export async function getDocs(){ return { docs: [], empty: true, forEach(){}, size: 0 }; }
 export async function addDoc(){ return { id: 'x' }; }
 export async function deleteDoc(){}
+export function query(c, ...w){ return { ...c, w }; }
+export function where(f, op, v){ return { f, op, v }; }
 `;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
