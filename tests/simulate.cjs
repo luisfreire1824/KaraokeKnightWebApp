@@ -150,6 +150,36 @@ async function duetSim(browser, players) {
   return { players: players.length, rounds, itunes, errors };
 }
 
+function writeReport(pools, duets, done) {
+  fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ url: URL_, when: new Date().toISOString(), pools, duets }, null, 2));
+
+  const md = [];
+  md.push(`# Karaoke Knight simulation${done ? '' : ' (in progress, partial)'}`, ``, `Site: ${URL_}  `, `Run: ${new Date().toISOString()}`, ``);
+  md.push(`## Songs available per genre`, ``, `| Genre | Lang | Songs | Artists | iTunes ok/failed | Flag |`, `|---|---|---|---|---|---|`);
+  for (const p of pools) {
+    const artists = new Set(p.songs.map(s => s.artist)).size;
+    const flag = p.errors.length ? 'ERROR' : p.itunes.failed > p.itunes.ok ? 'RATE-LIMITED?' : p.songs.length < 12 ? 'THIN' : '';
+    md.push(`| ${p.genre} | ${p.lang} | ${p.songs.length} | ${artists} | ${p.itunes.ok}/${p.itunes.failed}${p.retried ? ' (retried)' : ''} | ${flag} |`);
+  }
+  md.push(``, `## Duets`, ``);
+  for (const d of duets) {
+    md.push(`### ${d.players} players`);
+    for (const r of d.rounds) {
+      md.push(`- Round ${r.round}: pairs ${r.pairs.map(p => p.join(' & ')).join(', ')}; sings twice: ${r.double || 'nobody'}; checks ${JSON.stringify(r.checks)}`);
+      md.push(`  - listed: ${r.listed.join(' | ')}`);
+    }
+    if (d.errors.length) md.push(`- errors: ${d.errors.join('; ')}`);
+  }
+  md.push(``, `## Sample songs`, ``);
+  for (const p of pools) {
+    md.push(`**${p.genre} (${p.lang})**: ` + p.songs.slice(0, 12).map(s => `${s.title} — ${s.artist}${s.year ? ' (' + s.year + ')' : ''}`).join('; '));
+    if (p.errors.length) md.push(`  - errors: ${p.errors.join('; ')}`);
+    md.push('');
+  }
+  fs.writeFileSync(path.join(OUT, 'report.md'), md.join('\n'));
+  return md;
+}
+
 (async () => {
   const browser = await chromium.launch();
   const runs = [];
@@ -173,6 +203,7 @@ async function duetSim(browser, players) {
     }
     pools.push(res);
     console.log(`[${i + 1}/${runs.length}] ${g} (${lang}): ${res.songs.length} songs, ${new Set(res.songs.map(s => s.artist)).size} artists, iTunes ok=${res.itunes.ok} failed=${res.itunes.failed}`);
+    writeReport(pools, [], false); // keep partial results if the job times out
     if (i < runs.length - 1) await sleep(PAUSE);
   }
 
@@ -185,31 +216,6 @@ async function duetSim(browser, players) {
   }
   await browser.close();
 
-  fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ url: URL_, when: new Date().toISOString(), pools, duets }, null, 2));
-
-  const md = [];
-  md.push(`# Karaoke Knight simulation`, ``, `Site: ${URL_}  `, `Run: ${new Date().toISOString()}`, ``);
-  md.push(`## Songs available per genre`, ``, `| Genre | Lang | Songs | Artists | iTunes ok/failed | Flag |`, `|---|---|---|---|---|---|`);
-  for (const p of pools) {
-    const artists = new Set(p.songs.map(s => s.artist)).size;
-    const flag = p.errors.length ? 'ERROR' : p.itunes.failed > p.itunes.ok ? 'RATE-LIMITED?' : p.songs.length < 12 ? 'THIN' : '';
-    md.push(`| ${p.genre} | ${p.lang} | ${p.songs.length} | ${artists} | ${p.itunes.ok}/${p.itunes.failed}${p.retried ? ' (retried)' : ''} | ${flag} |`);
-  }
-  md.push(``, `## Duets`, ``);
-  for (const d of duets) {
-    md.push(`### ${d.players} players`);
-    for (const r of d.rounds) {
-      md.push(`- Round ${r.round}: pairs ${r.pairs.map(p => p.join(' & ')).join(', ')}; sings twice: ${r.double || 'nobody'}; checks ${JSON.stringify(r.checks)}`);
-      md.push(`  - listed: ${r.listed.join(' | ')}`);
-    }
-    if (d.errors.length) md.push(`- errors: ${d.errors.join('; ')}`);
-  }
-  md.push(``, `## Sample songs`, ``);
-  for (const p of pools) {
-    md.push(`**${p.genre} (${p.lang})**: ` + p.songs.slice(0, 12).map(s => `${s.title} — ${s.artist}${s.year ? ' (' + s.year + ')' : ''}`).join('; '));
-    if (p.errors.length) md.push(`  - errors: ${p.errors.join('; ')}`);
-    md.push('');
-  }
-  fs.writeFileSync(path.join(OUT, 'report.md'), md.join('\n'));
+  const md = writeReport(pools, duets, true);
   console.log('\n' + md.slice(0, 60).join('\n'));
 })();
