@@ -33,7 +33,7 @@ jobs:
       - name: Save results to the sim-results branch
         if: always()
         run: |
-          [ -d sim-results ] || exit 0
+          [ -f sim-results/report.md ] || { echo 'No report was written'; exit 0; }
           cat sim-results/report.md >> "$GITHUB_STEP_SUMMARY" || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

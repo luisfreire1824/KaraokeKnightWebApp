@@ -106,6 +106,12 @@ async function poolForGenre(browser, genre, lang) {
   } finally { await ctx.close(); }
 }
 
+// One bad page load (site or network hiccup) shouldn't kill the whole run
+async function safePool(browser, genre, lang) {
+  try { return await poolForGenre(browser, genre, lang); }
+  catch (e) { return { genre, lang, songs: [], itunes: { ok: 0, failed: 0 }, errors: ['could not open the site: ' + String(e.message || e).split('\n')[0]] }; }
+}
+
 async function duetSim(browser, players) {
   const { ctx, page, itunes, errors } = await openGame(browser);
   const rounds = [];
@@ -192,12 +198,12 @@ function writeReport(pools, duets, done) {
 
   const pools = [];
   for (const [i, [g, lang]] of runs.entries()) {
-    let res = await poolForGenre(browser, g, lang);
+    let res = await safePool(browser, g, lang);
     // iTunes throttles bursts of searches. If a lot failed, cool down and try once more.
     if (res.itunes.failed > res.itunes.ok / 3) {
       console.log(`  ${g} (${lang}): ${res.itunes.failed} searches blocked, cooling down and retrying`);
       await sleep(RETRY_WAIT);
-      const retry = await poolForGenre(browser, g, lang);
+      const retry = await safePool(browser, g, lang);
       retry.retried = true;
       if (retry.itunes.failed <= res.itunes.failed) res = retry;
     }
@@ -211,7 +217,9 @@ function writeReport(pools, duets, done) {
   if (!ONLY.length || ONLY.includes('Duets')) {
     for (const n of [3, 5]) {
       await sleep(PAUSE);
-      duets.push(await duetSim(browser, ['Luis', 'Bibi', 'Ana', 'Marco', 'Sofi'].slice(0, n)));
+      const who = ['Luis', 'Bibi', 'Ana', 'Marco', 'Sofi'].slice(0, n);
+      try { duets.push(await duetSim(browser, who)); }
+      catch (e) { duets.push({ players: n, rounds: [], itunes: {}, errors: ['could not open the site: ' + (e.message || e)] }); }
     }
   }
   await browser.close();
