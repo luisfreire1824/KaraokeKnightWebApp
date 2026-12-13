@@ -28,7 +28,6 @@ jobs:
 
       - name: Play simulated rounds
         run: node tests/simulate.cjs
-        env:
 
       - name: Save results to the sim-results branch
         if: always()
