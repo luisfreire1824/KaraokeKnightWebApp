@@ -1866,7 +1866,9 @@ function setGameId(id) {
     if (!snap.exists()) return;
     const data = snap.data();
     if (!data?.state || !data?.updatedAt) return;
-    if (data.updatedAt <= _lastSavedAt) return;
+    // Skip only the echo of this phone's own saves. (Comparing clocks also skipped
+    // other phones' saves stamped a moment earlier, so a dropped link went unnoticed.)
+    if (data.writer ? data.writer === _deviceToken : data.updatedAt <= _lastSavedAt) return;
 
     const remote = JSON.parse(data.state);
     const isHost = !remote.hostToken || remote.hostToken === effectiveToken(id);
@@ -1903,6 +1905,7 @@ function setGameId(id) {
       const localRound = G.currentRound;
       const localGenre = G.rounds?.at(-1)?.genre;
       const localSeen = G.seenTrackIdsByGenre;
+      let needResave = false;
 
       G = remote;
       if (localSeen && !G.seenTrackIdsByGenre) G.seenTrackIdsByGenre = localSeen;
@@ -1912,8 +1915,11 @@ function setGameId(id) {
       const remoteLastRound = G.rounds?.at(-1);
       if (remoteLastRound && localPicks && G.currentRound === localRound && remoteLastRound.genre === localGenre) {
         Object.entries(localPicks).forEach(([player, song]) => {
-          if (song && !remoteLastRound.picks[player]) {
+          // null in the remote copy means someone unpicked: respect it
+          if (song && !(player in remoteLastRound.picks) && !remoteLastRound.skips?.[player]) {
             remoteLastRound.picks[player] = song;
+            // A pick made on this phone got overwritten: put it back for everyone
+            if (G.multiDevice && _myPickedFor.has(player)) needResave = true;
           }
         });
         if (localSkips) {
@@ -1933,6 +1939,8 @@ function setGameId(id) {
           G.karaokeQueue[roundNum].forEach((item, i) => {
             const localItem = localQueue[roundNum]?.[i];
             if (localItem?.videoId && !item.videoId) {
+              // A link I added got overwritten by someone else's save: put it back for everyone
+              if (_myLinks.has(`${roundNum}:${i}:${localItem.videoId}`)) needResave = true;
               G.karaokeQueue[roundNum][i].videoId = localItem.videoId;
               G.karaokeQueue[roundNum][i].skipped = localItem.skipped;
             }
@@ -1941,6 +1949,10 @@ function setGameId(id) {
       } else if (localQueue && !G.karaokeQueue) {
         G.karaokeQueue = localQueue;
       }
+
+      // Re-save the combined copy. Short random wait so two phones restoring at
+      // the same moment don't keep overwriting each other.
+      if (needResave) setTimeout(() => saveState(), 150 + Math.random() * 350);
 
       // Game complete — show results on non-host devices
       // (host already called showResults() locally)
@@ -2007,7 +2019,7 @@ function hostAbsorbStale(remote, active) {
   if (!_loadingRound && remote.currentRound === G.currentRound && G.gameStatus === 'playing' &&
       mineR && theirR && mineR.genre === theirR.genre) {
     Object.entries(theirR.picks || {}).forEach(([p, song]) => {
-      if (song && !mineR.picks[p]) { mineR.picks[p] = song; if (mineR.skips) delete mineR.skips[p]; changed = true; }
+      if (song && !(p in mineR.picks)) { mineR.picks[p] = song; if (mineR.skips) delete mineR.skips[p]; changed = true; }
     });
     Object.entries(theirR.skips || {}).forEach(([p, v]) => {
       if (v && !mineR.picks[p] && !mineR.skips?.[p]) { (mineR.skips ||= {})[p] = true; changed = true; }
@@ -2866,12 +2878,17 @@ window.shareGame = async () => {
 
 // ── GAME ──
 let _loadingRound = false;
+// Video links this phone added, so it can restore them if another phone's save drops them
+const _myLinks = new Set();
+// Players this phone picked for this round (a shared phone can pick for several people)
+const _myPickedFor = new Set();
 async function loadRound() {
   _loadingRound = true;
   try { await loadRoundInner(); } finally { _loadingRound = false; }
 }
 
 async function loadRoundInner() {
+  _myPickedFor.clear();
   G.currentRound++;
   G.gameStatus = 'playing';
   const genre = pickGenre();
@@ -3396,7 +3413,7 @@ function renderRound() {
               ${isPreviewing ? '⏸' : '▶'}
             </button>` : ''}
           ${isPickedByMe
-            ? `<button class="pick-btn" style="background:var(--green-glow);border-color:var(--green);color:var(--green)" onclick="pickSong(${idx})">✓ Picked</button>`
+            ? `<button class="pick-btn" style="background:var(--green-glow);border-color:var(--green);color:var(--green)" onclick="unpickSong(${idx})" title="Tap to unpick">✓ Picked</button>`
             : isPickedByOther
               ? `<span class="picked-badge" style="color:var(--muted)">Taken</span>`
               : `<button class="pick-btn" onclick="pickSong(${idx})">Pick</button>`
@@ -3525,8 +3542,7 @@ function showLoading(genre) {
 
 // ── INTERACTIONS ──
 window.switchActivePlayer = (name) => {
-  // In multi-device mode, don't allow switching to another player's context
-  if (G.multiDevice) return;
+  // Any phone can pick for anyone: some phones are shared by a few people
   _myPlayer = name;
   renderRound();
 };
@@ -3547,12 +3563,14 @@ window.pickSong = async (idx) => {
     }
 
     round.picks[me] = song;
+    _myPickedFor.add(me);
     if (round.skips?.[me]) delete round.skips[me];
 
     // Duets: the pair shares one pick — picking for yourself picks for your partner too
     const partner = duetMirrorPartner(round, me);
     if (partner) {
       round.picks[partner] = song;
+      _myPickedFor.add(partner);
       if (round.skips?.[partner]) delete round.skips[partner];
     }
 
@@ -3569,6 +3587,28 @@ window.pickSong = async (idx) => {
       document.getElementById('handoff-name').textContent = nextUnpicked;
       document.getElementById('handoff-overlay').classList.remove('hidden');
     }
+  } finally {
+    _pickLock = false;
+  }
+};
+
+// Tap "✓ Picked" again to clear the pick. Stored as null (not deleted) so other
+// phones can tell "unpicked" apart from "hasn't synced yet".
+window.unpickSong = async (idx) => {
+  if (_pickLock) return;
+  _pickLock = true;
+  try {
+    const me = _myPlayer || G.players[0];
+    const round = G.rounds[G.currentRound - 1];
+    if (!round?.picks[me]) return;
+    const partner = duetMirrorPartner(round, me);
+    round.picks[me] = null;
+    _myPickedFor.delete(me);
+    if (partner && round.picks[partner]) { round.picks[partner] = null; _myPickedFor.delete(partner); }
+    stopPreview();
+    await saveState();
+    renderRound();
+    showToast(partner ? `Pick cleared for ${me} & ${partner}` : 'Pick cleared');
   } finally {
     _pickLock = false;
   }
@@ -4111,6 +4151,7 @@ window.selectYTVideo = async (videoId) => {
   if (!G.karaokeQueue?.[roundNum]?.[idx]) return;
   G.karaokeQueue[roundNum][idx].videoId = videoId;
   G.karaokeQueue[roundNum][idx].skipped = false;
+  _myLinks.add(`${roundNum}:${idx}:${videoId}`);
   await saveState();
   prefix.startsWith('recap') ? renderRecapQueue(roundNum) : renderResults();
   showToast('Video linked! ✅');
@@ -4139,18 +4180,23 @@ window.queueSaveLink = async (prefix, roundNum, i, url) => {
   if (!G.karaokeQueue[roundNum]?.[i]) return; // bounds check
   G.karaokeQueue[roundNum][i].videoId = videoId;
   G.karaokeQueue[roundNum][i].skipped = false;
+  _myLinks.add(`${roundNum}:${i}:${videoId}`);
   await saveState();
   prefix.startsWith('recap') ? renderRecapQueue(roundNum) : renderResults();
   showToast('Video linked! ✅');
 };
 
 window.queueClearLink = async (prefix, roundNum, i) => {
+  const old = G.karaokeQueue?.[roundNum]?.[i]?.videoId;
+  if (old) _myLinks.delete(`${roundNum}:${i}:${old}`);
   if (G.karaokeQueue?.[roundNum]?.[i]) G.karaokeQueue[roundNum][i].videoId = null;
   await saveState();
   prefix.startsWith('recap') ? renderRecapQueue(roundNum) : renderResults();
 };
 
 window.queueSkip = async (prefix, roundNum, i) => {
+  const old = G.karaokeQueue?.[roundNum]?.[i]?.videoId;
+  if (old) _myLinks.delete(`${roundNum}:${i}:${old}`);
   if (G.karaokeQueue?.[roundNum]?.[i]) { G.karaokeQueue[roundNum][i].skipped = true; G.karaokeQueue[roundNum][i].videoId = null; }
   await saveState();
   prefix.startsWith('recap') ? renderRecapQueue(roundNum) : renderResults();
@@ -4233,7 +4279,7 @@ async function saveState() {
   try {
     _lastSavedAt = Date.now(); // set BEFORE await so echo is suppressed when it arrives
     const slim = serializeForFirestore(G);
-    await setDoc(_gameRef, { state: JSON.stringify(slim), updatedAt: _lastSavedAt });
+    await setDoc(_gameRef, { state: JSON.stringify(slim), updatedAt: _lastSavedAt, writer: _deviceToken });
   } catch(e) { console.warn('Save failed', e); }
 }
 
